@@ -1,13 +1,15 @@
 package fsx
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// Dir provides a cached list of the file paths inside a directory that's
+// Dir provides a cached list of the entry names inside a directory that's
 // being listed. It's shared with each of its children so that per-file
 // checks -- like "is there a matching .c file for this .o file?" -- can see
 // their siblings.
@@ -15,30 +17,32 @@ type Dir struct {
 	// Path is the path that was read.
 	Path string
 
-	// contents holds every entry's full path, exactly as returned by the
-	// directory read (before any filtering).
-	contents []string
+	// names holds every entry's name in byte order, before any filtering.
+	names []string
 }
 
 // ReadDir reads the entries of the directory at path.
 func ReadDir(path string) (*Dir, error) {
-	entries, err := os.ReadDir(path)
+	dir, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
+	defer dir.Close()
 
-	contents := make([]string, 0, len(entries))
-	for _, e := range entries {
-		contents = append(contents, filepath.Join(path, e.Name()))
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return nil, err
 	}
-
-	return &Dir{Path: path, contents: contents}, nil
+	slices.Sort(names)
+	return &Dir{Path: path, names: names}, nil
 }
 
 // Contains reports whether this directory contains an entry with the given
 // path, used to detect e.g. a matching source file for a compiled object.
 func (d *Dir) Contains(path string) bool {
-	return slices.Contains(d.contents, path)
+	name := filepath.Base(path)
+	_, found := slices.BinarySearch(d.names, name)
+	return found && d.Join(name) == path
 }
 
 // Join appends a child path onto this directory's path.
@@ -78,43 +82,90 @@ func DotFilterFromCount(count int) DotFilter {
 func (df DotFilter) showsDotfiles() bool { return df != JustFiles }
 func (df DotFilter) showsDots() bool     { return df == DotfilesAndDots }
 
+// Page selects a range from a filtered, sorted directory listing.
+// A limit of zero shows all entries after Skip.
+type Page struct {
+	Skip  int
+	Limit int
+}
+
+func (p Page) bounds(total int) (start, end int) {
+	start, end = min(p.Skip, total), total
+	if p.Limit > 0 {
+		end = start + min(p.Limit, total-start)
+	}
+	return start, end
+}
+
+// ListFiles returns the page to render and the matching entry count before
+// pagination. Name-only ordering can select the page before reading metadata.
+func (d *Dir) ListFiles(filter FileFilter, git *GitCache, page Page) ([]*File, int, []error) {
+	gitIgnoring := filter.GitIgnore == GitIgnoreCheckAndIgnore
+	if !filter.OnlyDirs && !filter.OnlyFiles && !filter.NoSymlinks && filter.DirGrouping == DirGroupNone &&
+		(filter.Sort.Field == SortByName || filter.Sort.Field == SortByNameMixHidden || filter.Sort.Field == SortUnsorted) {
+		names := d.visibleNames(filter.DotFilter, git, gitIgnoring)
+		names = slices.DeleteFunc(names, filter.IgnorePatterns.IsIgnored)
+		if filter.Sort.Field != SortUnsorted {
+			slices.SortStableFunc(names, filter.Sort.compareNames)
+		}
+		if filter.Reverse {
+			slices.Reverse(names)
+		}
+		start, end := page.bounds(len(names))
+		files, errs := d.loadFiles(names[start:end])
+		return files, len(names), errs
+	}
+
+	files, errs := d.Files(filter.DotFilter, git, gitIgnoring)
+	files = filter.FilterChildFiles(files)
+	filter.SortFiles(files)
+	start, end := page.bounds(len(files))
+	return files[start:end], len(files), errs
+}
+
 // Files reads this directory's children as File values, applying the given
 // dot filter and optionally consulting a GitCache to skip git-ignored
 // entries. Entries that fail to stat are reported as errors alongside the
 // path that caused them, rather than aborting the whole listing.
 func (d *Dir) Files(dots DotFilter, git *GitCache, gitIgnoring bool) ([]*File, []error) {
-	var files []*File
-	var errs []error
+	return d.loadFiles(d.visibleNames(dots, git, gitIgnoring))
+}
 
+func (d *Dir) visibleNames(dots DotFilter, git *GitCache, gitIgnoring bool) []string {
+	names := make([]string, 0, len(d.names))
 	if dots.showsDots() {
-		if f, err := newDotEntry(d.Path, ".", d); err == nil {
-			files = append(files, f)
-		} else {
-			errs = append(errs, err)
-		}
-
-		parentPath := filepath.Join(d.Path, "..")
-		if f, err := newDotEntry(parentPath, "..", d); err == nil {
-			files = append(files, f)
-		} else {
-			errs = append(errs, err)
-		}
+		names = append(names, ".", "..")
 	}
 
-	for _, path := range d.contents {
-		name := filenameOf(path)
+	for _, name := range d.names {
 		if !dots.showsDotfiles() && strings.HasPrefix(name, ".") {
 			continue
 		}
-
 		if gitIgnoring && git != nil {
-			status := git.Status(path, false)
+			status := git.Status(d.Join(name), false)
 			if status.Unstaged == GitIgnored {
 				continue
 			}
 		}
+		names = append(names, name)
+	}
+	return names
+}
 
-		f, err := NewFile(path, d, name)
+func (d *Dir) loadFiles(names []string) ([]*File, []error) {
+	files := make([]*File, 0, len(names))
+	var errs []error
+	for _, name := range names {
+		var f *File
+		var err error
+		switch name {
+		case ".":
+			f, err = newDotEntry(d.Path, name, d)
+		case "..":
+			f, err = newDotEntry(d.Join(name), name, d)
+		default:
+			f, err = NewFile(d.Join(name), d, name)
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -123,6 +174,40 @@ func (d *Dir) Files(dots DotFilter, git *GitCache, gitIgnoring bool) ([]*File, [
 	}
 
 	return files, errs
+}
+
+// CountFiles counts a directory's direct regular files, including hidden files.
+func CountFiles(path string) (uint64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	if !info.IsDir() {
+		return 0, fmt.Errorf("%s: not a directory", path)
+	}
+
+	dir, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer dir.Close()
+
+	var count uint64
+	for {
+		entries, err := dir.ReadDir(512)
+		for _, entry := range entries {
+			if entry.Type().IsRegular() {
+				count++
+			}
+		}
+		switch err {
+		case nil:
+		case io.EOF:
+			return count, nil
+		default:
+			return 0, err
+		}
+	}
 }
 
 // DirTotalSize sums the size of every regular file reachable under path

@@ -21,26 +21,28 @@ type winsize struct {
 	Row, Col, Xpixel, Ypixel uint16
 }
 
-// Width returns the terminal width in columns for the given file
-// descriptor, and whether it succeeded in reading one at all (which also
-// serves as an "is this a terminal?" check: non-terminals fail the
-// ioctl).
-func Width(fd uintptr) (int, bool) {
+func terminalColumns(fd uintptr) (int, bool) {
 	var ws winsize
 	// This unsafe.Pointer is the standard, audited pattern for a raw
 	// TIOCGWINSZ ioctl: syscall.Syscall needs a uintptr to &ws's memory to
 	// fill in, and there's no other way to get terminal width without an
 	// external dependency (see CLAUDE.md "Why zero dependencies").
 	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, tiocgwinsz, uintptr(unsafe.Pointer(&ws))) //nolint:gosec
-	if errno != 0 || ws.Col == 0 {
+	return int(ws.Col), errno == 0
+}
+
+// Width returns the terminal width in columns when it is available.
+func Width(fd uintptr) (int, bool) {
+	cols, ok := terminalColumns(fd)
+	if !ok || cols == 0 {
 		return 0, false
 	}
-	return int(ws.Col), true
+	return cols, true
 }
 
 // IsTerminal reports whether fd is attached to a terminal.
 func IsTerminal(fd uintptr) bool {
-	_, ok := Width(fd)
+	_, ok := terminalColumns(fd)
 	return ok
 }
 

@@ -6,12 +6,17 @@ import "github.com/jc21/lsgo/internal/style"
 type UseColours int
 
 const (
-	// ColourAutomatic shows colours only when standard output is a
-	// terminal. This is the default.
+	// ColourAutomatic shows colours only for output directed to a terminal.
+	// This is the default.
 	ColourAutomatic UseColours = iota
 	ColourAlways
 	ColourNever
 )
+
+// Enabled reports whether to colour output for the given stream.
+func (use UseColours) Enabled(isTerminal bool) bool {
+	return use != ColourNever && (use != ColourAutomatic || isTerminal)
+}
 
 // Theme bundles the resolved UI styles with the filename colourer/iconer
 // that together decide how every piece of output gets painted.
@@ -26,7 +31,7 @@ type Theme struct {
 // standard output is attached to a terminal, and is only consulted when
 // use is ColourAutomatic.
 func Build(use UseColours, scale ColourScale, isTerminal bool, lsColors string) Theme {
-	if use == ColourNever || (use == ColourAutomatic && !isTerminal) {
+	if !use.Enabled(isTerminal) {
 		return Theme{UI: Plain(), Colourer: noFileColours{}}
 	}
 

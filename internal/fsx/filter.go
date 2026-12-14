@@ -53,18 +53,8 @@ func DefaultSortSpec() SortSpec {
 // that.
 func (s SortSpec) Compare(a, b *File) int {
 	switch s.Field {
-	case SortByName:
-		if s.Case == CaseSensitive {
-			return naturalCompare(a.Name, b.Name)
-		}
-		return naturalCompareFold(a.Name, b.Name)
-
-	case SortByNameMixHidden:
-		na, nb := stripDot(a.Name), stripDot(b.Name)
-		if s.Case == CaseSensitive {
-			return naturalCompare(na, nb)
-		}
-		return naturalCompareFold(na, nb)
+	case SortByName, SortByNameMixHidden:
+		return s.compareNames(a.Name, b.Name)
 
 	case SortByExtension:
 		ea, eb := extensionForSort(a), extensionForSort(b)
@@ -117,6 +107,16 @@ func (s SortSpec) Compare(a, b *File) int {
 	// SortUnsorted (and any other unhandled field) leaves files in
 	// whatever order they were already in.
 	return 0
+}
+
+func (s SortSpec) compareNames(a, b string) int {
+	if s.Field == SortByNameMixHidden {
+		a, b = stripDot(a), stripDot(b)
+	}
+	if s.Case == CaseSensitive {
+		return naturalCompare(a, b)
+	}
+	return naturalCompareFold(a, b)
 }
 
 // extensionForSort returns the extension used to order files under

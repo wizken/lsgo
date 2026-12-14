@@ -2,8 +2,10 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,10 +25,8 @@ func runApp(t *testing.T, dir string, args ...string) (stdout, stderr string) {
 	if res.Options == nil {
 		t.Fatalf("ParseArgs(%v) produced no options (help/version requested?)", args)
 	}
-	res.Options.ColorMode = 2 // theme.ColourNever, so output is stable/plain
-
 	var outBuf, errBuf bytes.Buffer
-	a := New(res.Options, false, "", &outBuf, &errBuf)
+	a := New(res.Options, false, false, "", &outBuf, &errBuf)
 
 	cwd, _ := os.Getwd()
 	defer os.Chdir(cwd)
@@ -55,6 +55,95 @@ func TestAppListsPlainDirectory(t *testing.T) {
 	out, _ := runApp(t, dir)
 	if out != "a.txt\nb.txt\n" {
 		t.Errorf("got %q", out)
+	}
+}
+
+func TestAppPaginatesAfterFilteringAndSorting(t *testing.T) {
+	dir := t.TempDir()
+	var names []string
+	for i := 1; i <= 35; i++ {
+		name := fmt.Sprintf("file%d.txt", i)
+		writeFile(t, filepath.Join(dir, name), strings.Repeat("x", 36-i))
+		names = append(names, name)
+	}
+	writeFile(t, filepath.Join(dir, ".hidden"), "")
+	writeFile(t, filepath.Join(dir, "aaa.log"), "")
+
+	tests := []struct {
+		name       string
+		args       []string
+		want       []string
+		wantStderr string
+	}{
+		{"default grid", []string{"--width=80", "--across", "-I", "*.log"}, names[:30], `".": matched 35 entries, showing 30`},
+		{"last page", []string{"--skip", "33", "--limit=3", "-I", "*.log"}, names[33:], `".": matched 35 entries, showing 2`},
+		{"unlimited", []string{"--skip=30", "--limit=0", "-I", "*.log"}, names[30:], ""},
+		{"at limit", []string{"--limit=35", "-I", "*.log"}, names, ""},
+		{"past end", []string{"--skip=99"}, nil, `".": matched 36 entries, showing 0`},
+		{"reverse", []string{"-r", "--skip=1", "--limit=2"}, []string{names[33], names[32]}, `".": matched 36 entries, showing 2`},
+		{"sort by size", []string{"--sort=size", "--skip=2", "--limit=2"}, []string{names[33], names[32]}, `".": matched 36 entries, showing 2`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, stderr := runApp(t, dir, tt.args...)
+			if got := strings.Fields(out); !slices.Equal(got, tt.want) {
+				t.Errorf("stdout = %v, want %v", got, tt.want)
+			}
+			if strings.TrimSuffix(stderr, "\n") != tt.wantStderr {
+				t.Errorf("stderr = %q, want summary %q", stderr, tt.wantStderr)
+			}
+		})
+	}
+}
+
+func TestAppPaginatesRecursiveListings(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"1", "2"} {
+			writeFile(t, filepath.Join(dir, sub, sub+name+".txt"), "")
+		}
+	}
+
+	for _, flag := range []string{"-R", "-T"} {
+		out, stderr := runApp(t, dir, flag, "--skip=1", "--limit=1")
+		wantStderr := "\".\": matched 2 entries, showing 1\n\"b\": matched 2 entries, showing 1\n"
+		if !strings.Contains(out, "b2.txt") || strings.Contains(out, "b1.txt") || strings.Contains(out, "a2.txt") || stderr != wantStderr {
+			t.Errorf("%s got %q, stderr %q", flag, out, stderr)
+		}
+	}
+}
+
+func TestAppColoursPageSummary(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a"), "")
+	writeFile(t, filepath.Join(dir, "b"), "")
+
+	_, stderr := runApp(t, dir, "--limit=1", "--color=always")
+	want := "\x1b[33m\".\": matched \x1b[0m\x1b[1;36m2\x1b[0m\x1b[33m entries, showing \x1b[0m\x1b[1;32m1\x1b[0m\n"
+	if stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestAppCountsDirectRegularFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "visible.txt"), "")
+	writeFile(t, filepath.Join(dir, ".hidden"), "")
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "sub", "nested.txt"), "")
+	if err := os.Symlink("visible.txt", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if out, stderr := runApp(t, dir, "--count", "-T", "--skip=99"); out != "2\n" || stderr != "" {
+		t.Errorf("got count %q, stderr %q, want 2", out, stderr)
+	}
+	if out, stderr := runApp(t, dir, "--count", ".", "sub"); out != ".: 2\nsub: 1\n" || stderr != "" {
+		t.Errorf("got counts %q, stderr %q", out, stderr)
 	}
 }
 

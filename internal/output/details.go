@@ -42,8 +42,11 @@ type DetailsRenderer struct {
 	Options         DetailsOptions
 	Recurse         *RecurseOptions
 	Filter          fsx.FileFilter
+	Page            fsx.Page
 	Git             *fsx.GitCache
-	GitIgnoring     bool
+
+	// ReportPage receives counts for each subdirectory visited by tree view.
+	ReportPage func(path string, matched, shown int)
 }
 
 type detailsRow struct {
@@ -108,12 +111,6 @@ func (r *DetailsRenderer) addFiles(table *Table, rows *[]detailsRow, files []*fs
 		prepared[i] = fx
 	}
 
-	// Sorting happens here, on every call (not just once at the top),
-	// because each directory's contents -- including ones discovered
-	// deeper into a tree recursion -- need to be in their final order
-	// before "is this the last entry" can be determined below.
-	r.Filter.SortFiles(files)
-
 	for i, item := range prepared {
 		f := item.file
 		isLast := i == len(prepared)-1
@@ -144,10 +141,10 @@ func (r *DetailsRenderer) addFiles(table *Table, rows *[]detailsRow, files []*fs
 				continue
 			}
 
-			gitIgnore := r.Filter.GitIgnore == fsx.GitIgnoreCheckAndIgnore
-			children, _ := sub.Files(r.Filter.DotFilter, r.Git, gitIgnore)
-			children = r.Filter.FilterChildFiles(children)
-			r.Filter.SortFiles(children)
+			children, matched, _ := sub.ListFiles(r.Filter, r.Git, r.Page)
+			if r.ReportPage != nil {
+				r.ReportPage(sub.Path, matched, len(children))
+			}
 
 			if len(children) > 0 {
 				r.addFiles(table, rows, children, depth+1)

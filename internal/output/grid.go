@@ -22,7 +22,9 @@ func fitGrid(widths []int, consoleWidth int, across bool) (numColumns int, colWi
 		return 0, nil, true
 	}
 
-	for cols := n; cols >= 1; cols-- {
+	// Even zero-width cells need their separating spaces to fit.
+	maxColumns := min(n, max(consoleWidth, 0)/gridFilling+1)
+	for cols := maxColumns; cols >= 1; cols-- {
 		rows := (n + cols - 1) / cols
 		candidate := make([]int, cols)
 

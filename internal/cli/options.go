@@ -43,6 +43,8 @@ type Options struct {
 	GridAcross bool
 
 	DirAction DirAction
+	Page      fsx.Page
+	Count     bool
 
 	Filter          fsx.FileFilter
 	FileNameOptions output.FileNameOptions
@@ -125,6 +127,15 @@ func ParseArgs(argv []string, env Env, probe TerminalProbe) (*Result, error) {
 		return nil, err
 	}
 	opts.Filter = filter
+	opts.Page.Skip, err = nonNegativeFlag(flags, "skip", 0)
+	if err != nil {
+		return nil, err
+	}
+	opts.Page.Limit, err = nonNegativeFlag(flags, "limit", 30)
+	if err != nil {
+		return nil, err
+	}
+	opts.Count = flags.Has("count")
 
 	opts.FileNameOptions = output.FileNameOptions{
 		Classify:  output.Classify(flags.Has("classify")),
@@ -172,6 +183,18 @@ func ParseArgs(argv []string, env Env, probe TerminalProbe) (*Result, error) {
 	opts.ReadStdin = flags.Has("stdin")
 
 	return &Result{Options: opts}, nil
+}
+
+func nonNegativeFlag(flags *ParsedFlags, name string, fallback int) (int, error) {
+	v, ok := flags.Value(name)
+	if !ok {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, &ParseError{Msg: fmt.Sprintf("invalid value for --%s: %q (expected a non-negative integer)", name, v)}
+	}
+	return n, nil
 }
 
 // deduceMode picks the overall view and reports whether it should include

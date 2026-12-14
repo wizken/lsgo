@@ -123,6 +123,14 @@ func TestInvalidSortFieldErrors(t *testing.T) {
 	}
 }
 
+func TestInvalidPaginationValues(t *testing.T) {
+	for _, arg := range []string{"--skip=-1", "--limit=-1", "--skip=text", "--limit=999999999999999999999999"} {
+		if _, err := ParseArgs([]string{arg}, noEnv, noProbe); err == nil {
+			t.Errorf("expected ParseArgs to reject %s", arg)
+		}
+	}
+}
+
 func TestIgnoreGlobSplitsOnPipe(t *testing.T) {
 	opts := parse(t, "-I", "*.ogg|*.mp3")
 	if !opts.Filter.IgnorePatterns.IsIgnored("song.ogg") || !opts.Filter.IgnorePatterns.IsIgnored("song.mp3") {

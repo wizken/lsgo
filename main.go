@@ -23,7 +23,7 @@ func main() {
 }
 
 func run(argv []string, stdin io.Reader, stdout, stderr *os.File) int {
-	isTerminal := termwidth.IsTerminal(stdout.Fd())
+	stdoutIsTerminal := termwidth.IsTerminal(stdout.Fd())
 	probe := func() (int, bool) { return termwidth.Width(stdout.Fd()) }
 
 	result, err := cli.ParseArgs(argv, cli.OSEnv, probe)
@@ -47,7 +47,8 @@ func run(argv []string, stdin io.Reader, stdout, stderr *os.File) int {
 
 	lsColors, _ := os.LookupEnv("LS_COLORS")
 
-	a := app.New(result.Options, isTerminal, lsColors, stdout, stderr)
+	stderrIsTerminal := termwidth.IsTerminal(stderr.Fd())
+	a := app.New(result.Options, stdoutIsTerminal, stderrIsTerminal, lsColors, stdout, stderr)
 	return a.Run()
 }
 

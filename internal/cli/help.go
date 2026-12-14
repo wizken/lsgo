@@ -32,6 +32,11 @@ Filtering options:
                            or '..'
   -d, --list-dirs         list directories like regular files
   -L, --level=DEPTH       limit the depth of recursion
+      --skip=N           skip the first N matching entries per directory
+      --limit=N          show up to N entries per directory (default 30,
+                           0 shows all remaining entries)
+                           report counts to stderr when matches exceed the limit
+      --count            count direct regular files, including hidden files
   -r, --reverse           reverse the sort order
   -s, --sort=FIELD        which field to sort by (see below)
       --group-directories-first

@@ -46,7 +46,10 @@ git checkout master
 lsgo [options] [files...]
 ```
 
-With no arguments, it lists the current directory as a grid.
+With no arguments, it lists up to 30 entries from the current directory as a grid.
+Use `lsgo --skip=30 --limit=30` for the next page, `lsgo --limit=0` to
+show all entries, or `lsgo --count` to count the direct regular files,
+including hidden files.
 
 ### Display options
 
@@ -75,6 +78,9 @@ With no arguments, it lists the current directory as a grid.
 | `-A`, `--almost-all` | show dotfiles, but never `.` or `..` |
 | `-d`, `--list-dirs` | list directories as plain entries, don't descend |
 | `-L`, `--level=N` | limit recursion depth |
+| `--skip=N` | skip the first N matching entries per directory after sorting |
+| `--limit=N` | show up to N entries per directory (default 30, 0 shows all remaining entries) |
+| `--count` | count direct regular files per directory, including hidden files |
 | `-r`, `--reverse` | reverse the sort order |
 | `-s`, `--sort=FIELD` | sort field: `name`, `size`, `extension`, `modified`, `accessed`, `created`, `inode`, `type`, `none`, and more (see `--help`) |
 | `--group-directories-first` / `--group-directories-last` | list directories before/after files |

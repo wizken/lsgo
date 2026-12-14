@@ -8,8 +8,8 @@ outline: deep
 lsgo [options] [files...]
 ```
 
-With no arguments, `lsgo` lists the current directory as a grid. Pass one
-or more paths to list specific files or directories instead.
+With no arguments, `lsgo` lists up to 30 entries from the current directory
+as a grid. Pass one or more paths to list specific files or directories.
 
 This page is a reference for every flag. `lsgo --help` always reflects the
 exact wording shipped in your build, so treat that as the final word if
@@ -47,6 +47,9 @@ than one is given on the same command line.
 | `-A`, `--almost-all` | show hidden and 'dot' files, but never add `.` or `..` |
 | `-d`, `--list-dirs` | list directories like regular files, don't descend |
 | `-L`, `--level=DEPTH` | limit the depth of recursion |
+| `--skip=N` | skip the first N matching entries per directory after sorting |
+| `--limit=N` | show up to N entries per directory (default 30, 0 shows all remaining entries) |
+| `--count` | count direct regular files per directory, including hidden files |
 | `-r`, `--reverse` | reverse the sort order |
 | `-s`, `--sort=FIELD` | which field to sort by — see [View Modes & Sorting](/view-modes/) |
 | `--group-directories-first` | list directories before other files |
@@ -57,6 +60,19 @@ than one is given on the same command line.
 | `--show-symlinks` | show symlinks even under `--only-dirs`/`--only-files` |
 | `--git-ignore` | ignore files mentioned in `.gitignore` |
 | `-I`, `--ignore-glob=GLOBS` | glob patterns (pipe-separated) to ignore |
+
+Pagination applies after filtering and sorting. Explicit file arguments are
+listed in full. Recursive and tree views apply the same page to each directory
+and descend into directories on that page. When a directory matches more entries
+than its positive limit, `lsgo` prints the matched and displayed counts to
+standard error before the listing. `--color=auto` colours this notice when
+standard error is a terminal.
+
+`lsgo --count [directories...]` prints the number of direct regular files in
+each directory, independent of listing filters and pagination. The count includes
+hidden files and excludes subdirectories, symlinks, and files in descendants.
+For one directory it prints just the number. For multiple directories it labels
+each count with the corresponding path.
 
 ## Long view options
 

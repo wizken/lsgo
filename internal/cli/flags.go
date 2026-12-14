@@ -46,6 +46,7 @@ var flagDefs = []flagDef{
 	{long: "color", kind: takesValue},
 	{long: "color-scale"},
 	{long: "absolute"},
+	{long: "realpath"},
 	{long: "no-quotes"},
 	{short: 'w', long: "width", kind: takesValue},
 

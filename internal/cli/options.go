@@ -48,6 +48,7 @@ type Options struct {
 
 	Filter          fsx.FileFilter
 	FileNameOptions output.FileNameOptions
+	RealPath        bool
 
 	// TableOptions is nil when the details view has no table columns
 	// (a plain --tree listing without --long).
@@ -143,6 +144,7 @@ func ParseArgs(argv []string, env Env, probe TerminalProbe) (*Result, error) {
 		Absolute:  flags.Has("absolute"),
 		Quote:     !flags.Has("no-quotes"),
 	}
+	opts.RealPath = opts.FileNameOptions.Absolute && flags.Has("realpath")
 
 	if hasTable {
 		table, err := deduceTableOptions(flags, env)

@@ -286,6 +286,59 @@ func TestAppAbsolutePaths(t *testing.T) {
 	}
 }
 
+func TestAppRealPathResolvesDirectoryLinks(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realDir := filepath.Join(dir, "real", "nested")
+	links := filepath.Join(dir, "links")
+	for _, path := range []string{realDir, links} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, link := range []struct{ name, target string }{
+		{filepath.Join(dir, "alias"), links},
+		{filepath.Join(links, "next"), filepath.Join("..", "real", "nested")},
+		{filepath.Join(realDir, "ref"), "item.txt"},
+	} {
+		if err := os.Symlink(link.target, link.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(realDir, "item.txt"), "")
+	writeFile(t, filepath.Join(dir, "real", "sibling.txt"), "")
+
+	query := filepath.Join("alias", "next")
+	parentQuery := query + string(filepath.Separator) + ".."
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"directory listing", []string{"--absolute", "--realpath", query},
+			filepath.Join(realDir, "item.txt") + "\n" + filepath.Join(realDir, "ref") + " -> item.txt\n"},
+		{"absolute alone", []string{"--absolute", query},
+			filepath.Join(dir, query, "item.txt") + "\n" + filepath.Join(dir, query, "ref") + " -> item.txt\n"},
+		{"realpath alone", []string{"--realpath", query}, "item.txt\nref -> item.txt\n"},
+		{"directory link as entry", []string{"-d", "--absolute", "--realpath", query},
+			filepath.Join(links, "next") + " -> " + filepath.Join("..", "real", "nested") + "\n"},
+		{"parent after link", []string{"--absolute", "--realpath", parentQuery},
+			realDir + "\n" + filepath.Join(dir, "real", "sibling.txt") + "\n"},
+		{"absolute file argument", []string{"--absolute", "--realpath", filepath.Join(dir, query, "ref")},
+			filepath.Join(realDir, "ref") + " -> item.txt\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, stderr := runApp(t, dir, tt.args...)
+			if stdout != tt.want || stderr != "" {
+				t.Errorf("stdout = %q, stderr = %q, want stdout = %q and empty stderr", stdout, stderr, tt.want)
+			}
+		})
+	}
+}
+
 func TestAppGroupDirectoriesLast(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.txt"), "")

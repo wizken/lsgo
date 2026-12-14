@@ -7,6 +7,8 @@ package app
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/jc21/lsgo/internal/cli"
@@ -89,8 +91,12 @@ func (a *App) Run() int {
 			continue
 		}
 
-		if f.PointsToDirectory() && a.Opts.DirAction.Kind != cli.DirAsFile {
-			d, err := fsx.ReadDir(f.Path)
+		if a.Opts.RealPath {
+			f.Path = resolveEntryPath(f.Path)
+		}
+
+		if path, ok := a.directoryToList(f); ok {
+			d, err := fsx.ReadDir(path)
 			if err != nil {
 				exitStatus = ExitRuntimeErr
 				fmt.Fprintf(a.Stderr, "%s: %s\n", p, err)
@@ -112,6 +118,50 @@ func (a *App) Run() int {
 	a.printDirs(dirs, true, isOnlyDir, 1)
 
 	return exitStatus
+}
+
+// resolveEntryPath resolves the parent directories while preserving the entry name.
+func resolveEntryPath(path string) string {
+	parent, name := filepath.Split(path)
+	if name == "." || name == ".." {
+		parent, name = path, ""
+	}
+
+	// Resolve before making the path absolute so a symlink followed by ".."
+	// is walked in filesystem order.
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return path
+	}
+	if !filepath.IsAbs(resolved) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return path
+		}
+		cwd, err = filepath.EvalSymlinks(cwd)
+		if err != nil {
+			return path
+		}
+		resolved = filepath.Join(cwd, resolved)
+	}
+	return filepath.Join(resolved, name)
+}
+
+func (a *App) directoryToList(f *fsx.File) (string, bool) {
+	if a.Opts.DirAction.Kind == cli.DirAsFile {
+		return "", false
+	}
+	if a.Opts.RealPath && f.IsLink() {
+		// When listing a directory's contents, the directory link is an
+		// ancestor of every displayed entry.
+		path, err := filepath.EvalSymlinks(f.Path)
+		if err != nil {
+			return "", false
+		}
+		info, err := os.Stat(path)
+		return path, err == nil && info.IsDir()
+	}
+	return f.Path, f.PointsToDirectory()
 }
 
 func (a *App) printCounts(paths []string) int {

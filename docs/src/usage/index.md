@@ -31,6 +31,7 @@ anything here ever drifts.
 | `--icons` | display icons next to file names |
 | `--no-icons` | don't display icons (overrides `--icons`) |
 | `--absolute` | display each file's absolute path instead of its name |
+| `--realpath` | resolve parent directory symlinks when displaying paths with `--absolute` |
 | `--no-quotes` | don't quote file names that contain spaces |
 | `-w`, `--width=COLS` | set the terminal width, overriding `COLUMNS`/auto-detection |
 | `--stdin` | also read newline-separated paths from stdin |

@@ -76,11 +76,11 @@ than fully impersonating the target row the way `ls -L` does. This keeps
 it clear at a glance that the row is still a symlink, just describing
 where it points to.
 
-## Does `--absolute` also resolve symlink targets to absolute paths?
+## How can I display the real path of files inside a symlinked directory?
 
-No — `--absolute` always means "show this entry's own absolute path."
-Some other implementations offer a second mode that additionally
-re-resolves symlink targets; `lsgo` only supports the simpler behaviour.
+Use `lsgo --absolute --realpath linked-directory`. The displayed path follows
+symlinks in each parent directory. A symlink listed as an entry keeps its own
+name and link target arrow where the view shows it.
 
 ## Why didn't `lsgo` read my piped input unless I passed `--stdin`?
 

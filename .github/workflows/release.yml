@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build release archives
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          for os in darwin linux windows; do
+            for arch in amd64 arm64; do
+              name="lsgo_${GITHUB_REF_NAME}_${os}_${arch}"
+              build_dir="$RUNNER_TEMP/$name"
+              mkdir -p "$build_dir"
+
+              binary=lsgo
+              if [[ "$os" == windows ]]; then
+                binary=lsgo.exe
+              fi
+              GOOS="$os" GOARCH="$arch" go build -trimpath \
+                -ldflags "-X main.Version=${GITHUB_REF_NAME#v}" \
+                -o "$build_dir/$binary" .
+
+              if [[ "$os" == windows ]]; then
+                python3 -m zipfile -c "dist/$name.zip" "$build_dir/$binary"
+              else
+                tar -czf "dist/$name.tar.gz" -C "$build_dir" "$binary"
+              fi
+            done
+          done
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --draft
+            draft=true
+          fi
+          if [[ "$draft" == true ]]; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          fi
